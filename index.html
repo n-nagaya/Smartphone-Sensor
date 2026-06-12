@@ -1,0 +1,860 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Smartphone Sensor Calibrator</title>
+<style>
+  :root{
+    --bg:#0b1020;
+    --panel:#11182c;
+    --panel2:#151f38;
+    --text:#eef3ff;
+    --muted:#9aa8c7;
+    --line:#25304a;
+    --accent:#ffd34d;
+    --good:#53d88a;
+    --warn:#ffb84d;
+    --bad:#ff657a;
+    --blue:#74b7ff;
+    --shadow:0 16px 40px rgba(0,0,0,.28);
+    --radius:18px;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;
+    font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    color:var(--text);
+    background:radial-gradient(circle at top left,#1f2b50 0,#0b1020 42%,#070a14 100%);
+  }
+  button,input,select,textarea{font:inherit}
+  .app{max-width:1180px;margin:0 auto;padding:18px 14px 34px}
+  header{
+    display:flex;gap:14px;align-items:flex-start;justify-content:space-between;
+    margin-bottom:14px;
+  }
+  h1{font-size:clamp(22px,5vw,34px);line-height:1.05;margin:0 0 8px}
+  .lead{color:var(--muted);margin:0;font-size:14px;max-width:780px}
+  .statusBox{
+    min-width:230px;background:rgba(17,24,44,.76);border:1px solid var(--line);
+    border-radius:var(--radius);padding:12px;box-shadow:var(--shadow)
+  }
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+  .chip{font-size:12px;padding:5px 8px;border-radius:999px;background:#1d2947;color:var(--muted);border:1px solid var(--line)}
+  .chip.good{color:#081510;background:var(--good);border-color:transparent;font-weight:700}
+  .chip.warn{color:#1c1200;background:var(--warn);border-color:transparent;font-weight:700}
+  .chip.bad{color:white;background:var(--bad);border-color:transparent;font-weight:700}
+  .grid{display:grid;grid-template-columns:1.1fr .9fr;gap:14px}
+  .panel{
+    background:rgba(17,24,44,.88);border:1px solid var(--line);border-radius:var(--radius);
+    box-shadow:var(--shadow);padding:14px;min-width:0
+  }
+  .panel h2{font-size:16px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+  .bar{
+    height:9px;background:#202a44;border-radius:999px;overflow:hidden;border:1px solid var(--line)
+  }
+  .bar > div{height:100%;width:0;background:linear-gradient(90deg,var(--accent),#fff0a8);transition:width .18s ease}
+  .controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:10px}
+  .controls.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+  button{
+    border:0;border-radius:13px;padding:11px 10px;cursor:pointer;
+    background:#243250;color:var(--text);border:1px solid #33415f;
+    transition:transform .08s ease,filter .12s ease,background .12s ease;
+  }
+  button:active{transform:translateY(1px)}
+  button.primary{background:var(--accent);color:#181200;border-color:transparent;font-weight:800}
+  button.good{background:#1e6f48;border-color:#318d60}
+  button.warn{background:#744c16;border-color:#9b681e}
+  button.bad{background:#733040;border-color:#9b4054}
+  button:disabled{opacity:.48;cursor:not-allowed}
+  .cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .card{background:var(--panel2);border:1px solid var(--line);border-radius:15px;padding:12px;min-width:0}
+  .card h3{font-size:13px;color:var(--muted);margin:0 0 10px;font-weight:700}
+  .value{display:grid;grid-template-columns:45px 1fr;gap:4px 8px;font-variant-numeric:tabular-nums;font-size:13px}
+  .value b{color:var(--accent);font-weight:800}
+  .bigNum{font-size:28px;font-weight:850;letter-spacing:-.04em;margin:2px 0 0;font-variant-numeric:tabular-nums}
+  canvas{display:block;width:100%;background:#0b1122;border:1px solid var(--line);border-radius:14px}
+  #chart{height:250px}
+  #phoneCanvas{height:220px}
+  .row{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+  .selectLine{display:flex;gap:8px;align-items:center;flex-wrap:wrap;color:var(--muted);font-size:13px}
+  select,input[type="file"]{background:#0d1427;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px;max-width:100%}
+  .log{
+    height:118px;overflow:auto;background:#070b16;border:1px solid var(--line);border-radius:12px;
+    padding:10px;color:#c7d4ef;font-size:12px;line-height:1.55;white-space:pre-wrap
+  }
+  .small{font-size:12px;color:var(--muted);line-height:1.55}
+  .warnText{color:#ffd38a}.badText{color:#ff96a5}.goodText{color:#8effba}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  .recordLine{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;margin-top:10px}
+  .downloadLink{color:#151000;background:var(--accent);padding:9px 10px;border-radius:12px;text-decoration:none;font-weight:800;display:none;text-align:center}
+  .footerNote{margin-top:14px;color:var(--muted);font-size:12px;line-height:1.6}
+  .full{grid-column:1/-1}
+  @media (max-width:900px){
+    header{display:block}.statusBox{margin-top:12px;min-width:0}.grid{grid-template-columns:1fr}.cards{grid-template-columns:1fr}.controls.three{grid-template-columns:1fr}.controls{grid-template-columns:1fr 1fr}
+  }
+  @media (max-width:520px){.controls{grid-template-columns:1fr}.app{padding:12px 10px 28px}.card{padding:10px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div>
+      <h1>スマホ内蔵センサ表示・校正UI</h1>
+      <p class="lead">加速度、重力込み加速度、ジャイロ、端末姿勢、コンパス相当値、照度センサをブラウザで表示します。校正は端末本体ではなく、このアプリ内のオフセット補正として保存します。</p>
+    </div>
+    <div class="statusBox">
+      <div class="row"><b>実行状態</b><span id="runState" class="chip warn">待機中</span></div>
+      <div class="chips" id="supportChips"></div>
+    </div>
+  </header>
+
+  <section class="grid">
+    <div class="panel">
+      <h2>1. センサ開始</h2>
+      <div class="small">
+        iPhoneでは必ずボタン操作から権限要求を出します。Safari/ChromeともにHTTPS上で開くのが前提です。
+      </div>
+      <div class="controls three">
+        <button id="startBtn" class="primary">センサ開始・権限要求</button>
+        <button id="stopBtn">停止</button>
+        <button id="resetViewBtn" class="bad">表示リセット</button>
+      </div>
+      <div style="margin-top:12px" class="bar"><div id="progressBar"></div></div>
+      <p id="progressText" class="small">待機中</p>
+      <div class="log" id="log"></div>
+    </div>
+
+    <div class="panel">
+      <h2>2. 校正</h2>
+      <div class="small">静止状態で実行してください。加速度は「現在姿勢をゼロ」と「画面上向き水平」の2種類を用意しています。</div>
+      <div class="controls">
+        <button id="calAccelZeroBtn" class="good">加速度：現在姿勢をゼロ</button>
+        <button id="calAccelFlatBtn" class="good">加速度：水平校正</button>
+        <button id="calGyroBtn" class="good">ジャイロ：静止ゼロ</button>
+        <button id="calOrientBtn" class="good">姿勢：現在向きを基準</button>
+        <button id="compassBtn" class="warn">コンパス確認 8秒</button>
+        <button id="clearCalBtn" class="bad">校正値クリア</button>
+      </div>
+      <div class="controls">
+        <button id="exportCalBtn">校正JSON保存</button>
+        <button id="importCalBtn">校正JSON読込</button>
+        <input id="calFile" type="file" accept="application/json,.json" style="display:none" />
+      </div>
+    </div>
+
+    <div class="panel full">
+      <h2>3. ライブ値</h2>
+      <div class="cards">
+        <div class="card">
+          <h3>加速度 / 重力込み m/s²</h3>
+          <div class="value">
+            <span>raw x</span><b id="agx">--</b><span>raw y</span><b id="agy">--</b><span>raw z</span><b id="agz">--</b>
+            <span>補正 x</span><b id="acx">--</b><span>補正 y</span><b id="acy">--</b><span>補正 z</span><b id="acz">--</b>
+          </div>
+        </div>
+        <div class="card">
+          <h3>ジャイロ deg/s</h3>
+          <div class="value">
+            <span>raw α</span><b id="gra">--</b><span>raw β</span><b id="grb">--</b><span>raw γ</span><b id="grg">--</b>
+            <span>補正 α</span><b id="gca">--</b><span>補正 β</span><b id="gcb">--</b><span>補正 γ</span><b id="gcg">--</b>
+          </div>
+        </div>
+        <div class="card">
+          <h3>端末姿勢 deg</h3>
+          <div class="value">
+            <span>α</span><b id="oa">--</b><span>β</span><b id="ob">--</b><span>γ</span><b id="og">--</b>
+            <span>相対α</span><b id="ora">--</b><span>相対β</span><b id="orb">--</b><span>相対γ</span><b id="org">--</b>
+          </div>
+        </div>
+        <div class="card">
+          <h3>コンパス / 照度</h3>
+          <div class="bigNum"><span id="heading">--</span><span style="font-size:15px;color:var(--muted)"> deg</span></div>
+          <div class="value" style="margin-top:8px">
+            <span>種別</span><b id="headingType">--</b><span>精度</span><b id="headingAcc">--</b><span>照度</span><b id="lux">--</b><span>周期</span><b id="interval">--</b>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="row">
+        <h2>4. 波形</h2>
+        <div class="selectLine">
+          表示
+          <select id="chartMode">
+            <option value="acc">加速度 補正値</option>
+            <option value="gyro">ジャイロ 補正値</option>
+            <option value="orient">姿勢 相対値</option>
+          </select>
+        </div>
+      </div>
+      <canvas id="chart" width="900" height="320"></canvas>
+      <p class="small">横軸は直近サンプルです。色名は固定表示せず、x/α、y/β、z/γの3系列を薄・中・濃の線で描画します。</p>
+    </div>
+
+    <div class="panel">
+      <h2>5. 姿勢ビュー</h2>
+      <canvas id="phoneCanvas" width="600" height="320"></canvas>
+      <p class="small">DeviceOrientationのβ・γを使った簡易表示です。端末やブラウザにより軸の解釈が異なるため、研究用の厳密姿勢推定では補助表示として扱ってください。</p>
+    </div>
+
+    <div class="panel">
+      <h2>6. 記録とCSV保存</h2>
+      <div class="recordLine">
+        <div class="small">現在の生値・補正値をCSVに記録します。授業では10〜30秒程度の短い計測から始めるのが無難です。</div>
+        <span class="chip" id="recCount">0 rows</span>
+      </div>
+      <div class="controls three">
+        <button id="recStartBtn" class="good">記録開始</button>
+        <button id="recStopBtn">記録停止</button>
+        <button id="recClearBtn" class="bad">記録クリア</button>
+      </div>
+      <a id="downloadCsv" class="downloadLink" download="sensor_log.csv">CSVを保存</a>
+    </div>
+
+    <div class="panel">
+      <h2>7. 校正値</h2>
+      <div id="calSummary" class="log"></div>
+    </div>
+  </section>
+
+  <p class="footerNote">
+    注意：iframe内、HTTP配信、古いブラウザ、PCブラウザでは値が出ないことがあります。OS側のコンパス校正を強制するAPIはありません。金属机、磁石、スピーカー、充電器の近くではコンパス値が乱れます。
+  </p>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  const G = 9.80665;
+  const MAX_HISTORY = 240;
+  const LS_KEY = "smartphone_sensor_calibrator_v1";
+
+  const $ = (id) => document.getElementById(id);
+  const fmt = (v, d = 3) => Number.isFinite(v) ? v.toFixed(d) : "--";
+  const nowIso = () => new Date().toISOString();
+
+  const state = {
+    running:false,
+    recording:false,
+    startTime:performance.now(),
+    lastMotionTime:0,
+    lastOrientationTime:0,
+    motionCount:0,
+    orientationCount:0,
+    raw:{
+      acc:{x:null,y:null,z:null},
+      accG:{x:null,y:null,z:null},
+      gyro:{alpha:null,beta:null,gamma:null},
+      orient:{alpha:null,beta:null,gamma:null,absolute:null},
+      heading:null,
+      headingType:"--",
+      headingAccuracy:null,
+      lux:null,
+      interval:null
+    },
+    cal:defaultCalibration(),
+    hist:{acc:[],gyro:[],orient:[]},
+    records:[],
+    sensors:[]
+  };
+
+  function defaultCalibration(){
+    return {
+      createdAt:null,
+      accMode:"none",
+      accOffset:{x:0,y:0,z:0},
+      gyroOffset:{alpha:0,beta:0,gamma:0},
+      orientZero:{alpha:0,beta:0,gamma:0},
+      headingZero:0,
+      notes:[]
+    };
+  }
+
+  function log(msg, type="info"){
+    const mark = type === "bad" ? "[ERROR]" : type === "warn" ? "[WARN]" : "[INFO]";
+    $("log").textContent = `${nowIso()} ${mark} ${msg}\n` + $("log").textContent;
+  }
+
+  function setRunState(label, cls){
+    const el = $("runState");
+    el.textContent = label;
+    el.className = `chip ${cls || ""}`.trim();
+  }
+
+  function setProgress(p, text){
+    $("progressBar").style.width = `${Math.max(0, Math.min(100, p))}%`;
+    $("progressText").textContent = text || "";
+  }
+
+  function addChip(label, status){
+    const el = document.createElement("span");
+    el.className = `chip ${status || ""}`.trim();
+    el.textContent = label;
+    $("supportChips").appendChild(el);
+  }
+
+  function initSupportChips(){
+    $("supportChips").innerHTML = "";
+    addChip(window.isSecureContext ? "HTTPS/secure OK" : "HTTPSなし", window.isSecureContext ? "good" : "bad");
+    addChip("DeviceMotionEvent" in window ? "Motion API" : "Motionなし", "DeviceMotionEvent" in window ? "good" : "bad");
+    addChip("DeviceOrientationEvent" in window ? "Orientation API" : "Orientationなし", "DeviceOrientationEvent" in window ? "good" : "bad");
+    addChip("AmbientLightSensor" in window ? "照度API候補" : "照度なし/未対応", "AmbientLightSensor" in window ? "warn" : "");
+    addChip(navigator.userAgent.includes("Mobile") ? "Mobile" : "PC/不明", navigator.userAgent.includes("Mobile") ? "good" : "warn");
+  }
+
+  function loadCalibration(){
+    try{
+      const txt = localStorage.getItem(LS_KEY);
+      if(!txt) return;
+      const obj = JSON.parse(txt);
+      state.cal = mergeCalibration(obj);
+      log("保存済み校正値を読み込みました。", "info");
+    }catch(err){
+      log(`校正値の読込に失敗: ${err.message}`, "warn");
+    }
+  }
+
+  function mergeCalibration(obj){
+    const base = defaultCalibration();
+    return {
+      ...base,
+      ...obj,
+      accOffset:{...base.accOffset, ...(obj.accOffset || {})},
+      gyroOffset:{...base.gyroOffset, ...(obj.gyroOffset || {})},
+      orientZero:{...base.orientZero, ...(obj.orientZero || {})},
+      notes:Array.isArray(obj.notes) ? obj.notes : []
+    };
+  }
+
+  function saveCalibration(note){
+    state.cal.createdAt = nowIso();
+    if(note) state.cal.notes.unshift(`${state.cal.createdAt}: ${note}`);
+    state.cal.notes = state.cal.notes.slice(0, 20);
+    localStorage.setItem(LS_KEY, JSON.stringify(state.cal, null, 2));
+    renderCalibration();
+  }
+
+  function clearCalibration(){
+    state.cal = defaultCalibration();
+    localStorage.removeItem(LS_KEY);
+    renderCalibration();
+    log("校正値をクリアしました。", "warn");
+  }
+
+  async function requestPermissionIfNeeded(EventClassName, label){
+    const Ctor = window[EventClassName];
+    if(!Ctor){
+      log(`${label} APIがありません。`, "warn");
+      return false;
+    }
+    if(typeof Ctor.requestPermission === "function"){
+      try{
+        const res = await Ctor.requestPermission();
+        log(`${label} 権限: ${res}`, res === "granted" ? "info" : "bad");
+        return res === "granted";
+      }catch(err){
+        log(`${label} 権限要求に失敗: ${err.message}`, "bad");
+        return false;
+      }
+    }
+    log(`${label} 権限要求メソッドなし。イベント購読を試行します。`, "info");
+    return true;
+  }
+
+  async function startSensors(){
+    if(state.running) return;
+    setProgress(5, "権限要求中...");
+    setRunState("権限要求中", "warn");
+
+    const motionOk = await requestPermissionIfNeeded("DeviceMotionEvent", "Motion");
+    const orientOk = await requestPermissionIfNeeded("DeviceOrientationEvent", "Orientation");
+
+    if(!motionOk && !orientOk){
+      setRunState("権限なし", "bad");
+      setProgress(0, "権限が得られませんでした。ブラウザ設定、HTTPS、iframe外での表示を確認してください。");
+      return;
+    }
+
+    if(motionOk) window.addEventListener("devicemotion", onMotion, {passive:true});
+    if(orientOk){
+      window.addEventListener("deviceorientation", onOrientation, {passive:true});
+      window.addEventListener("deviceorientationabsolute", onOrientation, {passive:true});
+    }
+
+    await startOptionalGenericSensors();
+
+    state.running = true;
+    state.startTime = performance.now();
+    setRunState("計測中", "good");
+    setProgress(100, "計測中。値が出ない場合は、端末を軽く動かしてください。");
+    log("センサ購読を開始しました。", "info");
+  }
+
+  function stopSensors(){
+    window.removeEventListener("devicemotion", onMotion);
+    window.removeEventListener("deviceorientation", onOrientation);
+    window.removeEventListener("deviceorientationabsolute", onOrientation);
+    for(const s of state.sensors){
+      try{s.stop();}catch(_){/* noop */}
+    }
+    state.sensors = [];
+    state.running = false;
+    setRunState("停止", "warn");
+    setProgress(0, "停止中");
+    log("センサ購読を停止しました。", "warn");
+  }
+
+  async function startOptionalGenericSensors(){
+    if("AmbientLightSensor" in window){
+      try{
+        const light = new AmbientLightSensor({frequency:2});
+        light.addEventListener("reading", () => { state.raw.lux = light.illuminance; });
+        light.addEventListener("error", (ev) => log(`照度センサエラー: ${ev.error?.message || ev.error?.name || "unknown"}`, "warn"));
+        light.start();
+        state.sensors.push(light);
+        log("AmbientLightSensorを開始しました。", "info");
+      }catch(err){
+        log(`AmbientLightSensorは使えません: ${err.message}`, "warn");
+      }
+    }
+  }
+
+  function n(v){ return Number.isFinite(v) ? v : null; }
+
+  function onMotion(ev){
+    state.motionCount++;
+    state.lastMotionTime = performance.now();
+    const a = ev.acceleration || {};
+    const ag = ev.accelerationIncludingGravity || {};
+    const rr = ev.rotationRate || {};
+    state.raw.acc = {x:n(a.x), y:n(a.y), z:n(a.z)};
+    state.raw.accG = {x:n(ag.x), y:n(ag.y), z:n(ag.z)};
+    state.raw.gyro = {alpha:n(rr.alpha), beta:n(rr.beta), gamma:n(rr.gamma)};
+    state.raw.interval = n(ev.interval);
+
+    pushHist("acc", correctedAcc());
+    pushHist("gyro", correctedGyro());
+    recordRow();
+  }
+
+  function onOrientation(ev){
+    state.orientationCount++;
+    state.lastOrientationTime = performance.now();
+    state.raw.orient = {alpha:n(ev.alpha), beta:n(ev.beta), gamma:n(ev.gamma), absolute:!!ev.absolute};
+
+    if(Number.isFinite(ev.webkitCompassHeading)){
+      state.raw.heading = ev.webkitCompassHeading;
+      state.raw.headingType = "iOS compass";
+      state.raw.headingAccuracy = Number.isFinite(ev.webkitCompassAccuracy) ? ev.webkitCompassAccuracy : null;
+    }else if(Number.isFinite(ev.alpha)){
+      state.raw.heading = normalize360(360 - ev.alpha);
+      state.raw.headingType = ev.absolute ? "absolute α" : "α推定";
+      state.raw.headingAccuracy = null;
+    }
+    pushHist("orient", correctedOrient());
+    recordRow();
+  }
+
+  function correctedAcc(){
+    const r = state.raw.accG;
+    const o = state.cal.accOffset;
+    return {x:minus(r.x,o.x), y:minus(r.y,o.y), z:minus(r.z,o.z)};
+  }
+  function correctedGyro(){
+    const r = state.raw.gyro;
+    const o = state.cal.gyroOffset;
+    return {alpha:minus(r.alpha,o.alpha), beta:minus(r.beta,o.beta), gamma:minus(r.gamma,o.gamma)};
+  }
+  function correctedOrient(){
+    const r = state.raw.orient;
+    const o = state.cal.orientZero;
+    return {
+      alpha:Number.isFinite(r.alpha) ? normalize180(r.alpha - o.alpha) : null,
+      beta:Number.isFinite(r.beta) ? normalize180(r.beta - o.beta) : null,
+      gamma:Number.isFinite(r.gamma) ? normalize180(r.gamma - o.gamma) : null
+    };
+  }
+  function minus(a,b){ return Number.isFinite(a) ? a - (Number.isFinite(b) ? b : 0) : null; }
+  function normalize360(v){ return ((v % 360) + 360) % 360; }
+  function normalize180(v){ return ((v + 180) % 360 + 360) % 360 - 180; }
+
+  function pushHist(kind, obj){
+    const h = state.hist[kind];
+    h.push({t:performance.now(), ...obj});
+    if(h.length > MAX_HISTORY) h.shift();
+  }
+
+  function mean(samples, keys){
+    const out = {};
+    for(const k of keys){
+      const vals = samples.map(s => s[k]).filter(Number.isFinite);
+      out[k] = vals.length ? vals.reduce((a,b)=>a+b,0) / vals.length : null;
+    }
+    return out;
+  }
+
+  function currentAccG(){ return {...state.raw.accG}; }
+  function currentGyro(){ return {...state.raw.gyro}; }
+
+  function collectSamples(label, durationMs, getter, keys){
+    return new Promise((resolve) => {
+      const samples = [];
+      const start = performance.now();
+      setProgress(0, `${label}: 開始`);
+      const timer = setInterval(() => {
+        const t = performance.now();
+        const s = getter();
+        if(s && keys.some(k => Number.isFinite(s[k]))) samples.push(s);
+        const p = Math.min(100, (t - start) / durationMs * 100);
+        setProgress(p, `${label}: ${Math.round(p)}% / samples ${samples.length}`);
+        if(t - start >= durationMs){
+          clearInterval(timer);
+          setProgress(100, `${label}: 完了 / samples ${samples.length}`);
+          resolve(samples);
+        }
+      }, 50);
+    });
+  }
+
+  async function calibrateAccelZero(){
+    if(!ensureRunningData("加速度")) return;
+    log("加速度ゼロ校正を開始。端末を静止してください。", "info");
+    const samples = await collectSamples("加速度ゼロ校正", 2200, currentAccG, ["x","y","z"]);
+    if(samples.length < 10){ log("加速度サンプルが不足しています。", "bad"); return; }
+    const m = mean(samples, ["x","y","z"]);
+    state.cal.accMode = "current_pose_zero";
+    state.cal.accOffset = {x:m.x || 0, y:m.y || 0, z:m.z || 0};
+    saveCalibration("加速度：現在姿勢ゼロ校正");
+    log(`加速度ゼロ校正完了 offset=(${fmt(m.x)}, ${fmt(m.y)}, ${fmt(m.z)})`, "info");
+  }
+
+  async function calibrateAccelFlat(){
+    if(!ensureRunningData("加速度")) return;
+    log("水平校正を開始。画面を上向きにして水平・静止してください。", "info");
+    const samples = await collectSamples("水平校正", 2600, currentAccG, ["x","y","z"]);
+    if(samples.length < 10){ log("加速度サンプルが不足しています。", "bad"); return; }
+    const m = mean(samples, ["x","y","z"]);
+    state.cal.accMode = "screen_up_flat";
+    state.cal.accOffset = {x:(m.x || 0), y:(m.y || 0), z:(m.z || 0) - G};
+    saveCalibration("加速度：画面上向き水平校正。ブラウザによりz軸符号が異なる場合あり。");
+    log(`水平校正完了 offset=(${fmt(state.cal.accOffset.x)}, ${fmt(state.cal.accOffset.y)}, ${fmt(state.cal.accOffset.z)})`, "info");
+  }
+
+  async function calibrateGyro(){
+    if(!ensureRunningData("ジャイロ")) return;
+    log("ジャイロ静止ゼロ校正を開始。端末を完全に静止してください。", "info");
+    const samples = await collectSamples("ジャイロ静止ゼロ", 2200, currentGyro, ["alpha","beta","gamma"]);
+    if(samples.length < 10){ log("ジャイロサンプルが不足しています。", "bad"); return; }
+    const m = mean(samples, ["alpha","beta","gamma"]);
+    state.cal.gyroOffset = {alpha:m.alpha || 0, beta:m.beta || 0, gamma:m.gamma || 0};
+    saveCalibration("ジャイロ：静止ゼロ校正");
+    log(`ジャイロ校正完了 offset=(${fmt(m.alpha)}, ${fmt(m.beta)}, ${fmt(m.gamma)})`, "info");
+  }
+
+  function calibrateOrientation(){
+    const o = state.raw.orient;
+    if(!Number.isFinite(o.alpha) && !Number.isFinite(o.beta) && !Number.isFinite(o.gamma)){
+      log("姿勢データがまだありません。", "bad");
+      return;
+    }
+    state.cal.orientZero = {alpha:o.alpha || 0, beta:o.beta || 0, gamma:o.gamma || 0};
+    saveCalibration("姿勢：現在向きを基準化");
+    log("現在の端末姿勢を相対ゼロに設定しました。", "info");
+  }
+
+  async function compassCheck(){
+    if(!state.running){ log("先にセンサを開始してください。", "bad"); return; }
+    const headings = [];
+    log("コンパス確認を開始。端末を8の字にゆっくり動かしてください。", "info");
+    const start = performance.now();
+    await new Promise(resolve => {
+      const timer = setInterval(() => {
+        const h = state.raw.heading;
+        if(Number.isFinite(h)) headings.push(normalize360(h));
+        const p = Math.min(100, (performance.now() - start) / 8000 * 100);
+        setProgress(p, `コンパス確認: ${Math.round(p)}% / headings ${headings.length}`);
+        if(performance.now() - start >= 8000){ clearInterval(timer); resolve(); }
+      }, 100);
+    });
+    if(headings.length < 8){ log("コンパス値が不足。端末またはブラウザが方位値を出していません。", "bad"); return; }
+    const bins = new Set(headings.map(h => Math.floor(h / 15)));
+    const coverage = bins.size / 24 * 100;
+    const acc = state.raw.headingAccuracy;
+    let verdict = `方位カバー率 ${coverage.toFixed(0)}%。`;
+    if(Number.isFinite(acc)) verdict += ` iOS精度推定 ±${acc.toFixed(1)}°。`;
+    verdict += coverage > 55 ? " 8の字動作は十分です。" : " 動きが少なめです。もう一度大きめに8の字を描いてください。";
+    if(Number.isFinite(acc) && acc > 25) verdict += " 磁気ノイズが大きい可能性があります。金属・磁石・充電器から離してください。";
+    log(verdict, coverage > 55 ? "info" : "warn");
+    setProgress(100, verdict);
+  }
+
+  function ensureRunningData(label){
+    if(!state.running){ log(`先にセンサを開始してください: ${label}`, "bad"); return false; }
+    return true;
+  }
+
+  function recordRow(){
+    if(!state.recording) return;
+    const t = performance.now() - state.startTime;
+    const ca = correctedAcc();
+    const cg = correctedGyro();
+    const co = correctedOrient();
+    state.records.push({
+      iso:nowIso(), t_ms:t,
+      acc_x:state.raw.acc.x, acc_y:state.raw.acc.y, acc_z:state.raw.acc.z,
+      accg_x:state.raw.accG.x, accg_y:state.raw.accG.y, accg_z:state.raw.accG.z,
+      accc_x:ca.x, accc_y:ca.y, accc_z:ca.z,
+      gyro_alpha:state.raw.gyro.alpha, gyro_beta:state.raw.gyro.beta, gyro_gamma:state.raw.gyro.gamma,
+      gyroc_alpha:cg.alpha, gyroc_beta:cg.beta, gyroc_gamma:cg.gamma,
+      orient_alpha:state.raw.orient.alpha, orient_beta:state.raw.orient.beta, orient_gamma:state.raw.orient.gamma,
+      orient_rel_alpha:co.alpha, orient_rel_beta:co.beta, orient_rel_gamma:co.gamma,
+      heading:state.raw.heading, heading_type:state.raw.headingType, heading_accuracy:state.raw.headingAccuracy,
+      lux:state.raw.lux, interval_ms:state.raw.interval
+    });
+    if(state.records.length > 20000){
+      state.recording = false;
+      log("記録が20000行に達したため停止しました。", "warn");
+      buildCsvLink();
+    }
+  }
+
+  function startRecording(){
+    state.records = [];
+    state.recording = true;
+    $("downloadCsv").style.display = "none";
+    log("CSV記録を開始しました。", "info");
+  }
+  function stopRecording(){
+    state.recording = false;
+    buildCsvLink();
+    log(`CSV記録を停止しました。${state.records.length}行。`, "info");
+  }
+  function clearRecording(){
+    state.recording = false;
+    state.records = [];
+    const link = $("downloadCsv");
+    if(link.href) URL.revokeObjectURL(link.href);
+    link.removeAttribute("href");
+    link.style.display = "none";
+    log("記録をクリアしました。", "warn");
+  }
+
+  function buildCsvLink(){
+    if(!state.records.length){ log("保存する記録がありません。", "warn"); return; }
+    const headers = Object.keys(state.records[0]);
+    const lines = [headers.join(",")];
+    for(const row of state.records){
+      lines.push(headers.map(h => csvCell(row[h])).join(","));
+    }
+    const blob = new Blob([lines.join("\n")], {type:"text/csv;charset=utf-8"});
+    const url = URL.createObjectURL(blob);
+    const link = $("downloadCsv");
+    if(link.href) URL.revokeObjectURL(link.href);
+    link.href = url;
+    link.download = `sensor_log_${new Date().toISOString().replace(/[:.]/g,"-")}.csv`;
+    link.style.display = "inline-block";
+  }
+  function csvCell(v){
+    if(v === null || v === undefined) return "";
+    const s = String(v);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+
+  function resetView(){
+    state.hist.acc = [];
+    state.hist.gyro = [];
+    state.hist.orient = [];
+    state.motionCount = 0;
+    state.orientationCount = 0;
+    log("表示履歴をリセットしました。", "warn");
+  }
+
+  function render(){
+    const ca = correctedAcc();
+    const cg = correctedGyro();
+    const co = correctedOrient();
+    const r = state.raw;
+
+    $("agx").textContent = fmt(r.accG.x); $("agy").textContent = fmt(r.accG.y); $("agz").textContent = fmt(r.accG.z);
+    $("acx").textContent = fmt(ca.x); $("acy").textContent = fmt(ca.y); $("acz").textContent = fmt(ca.z);
+    $("gra").textContent = fmt(r.gyro.alpha); $("grb").textContent = fmt(r.gyro.beta); $("grg").textContent = fmt(r.gyro.gamma);
+    $("gca").textContent = fmt(cg.alpha); $("gcb").textContent = fmt(cg.beta); $("gcg").textContent = fmt(cg.gamma);
+    $("oa").textContent = fmt(r.orient.alpha, 1); $("ob").textContent = fmt(r.orient.beta, 1); $("og").textContent = fmt(r.orient.gamma, 1);
+    $("ora").textContent = fmt(co.alpha, 1); $("orb").textContent = fmt(co.beta, 1); $("org").textContent = fmt(co.gamma, 1);
+    $("heading").textContent = fmt(r.heading, 1);
+    $("headingType").textContent = r.headingType || "--";
+    $("headingAcc").textContent = Number.isFinite(r.headingAccuracy) ? `±${fmt(r.headingAccuracy,1)}°` : "--";
+    $("lux").textContent = Number.isFinite(r.lux) ? `${fmt(r.lux,1)} lx` : "--";
+    $("interval").textContent = Number.isFinite(r.interval) ? `${fmt(r.interval,1)} ms` : "--";
+    $("recCount").textContent = `${state.records.length} rows${state.recording ? " / REC" : ""}`;
+
+    drawChart();
+    drawPhone(co, ca);
+    requestAnimationFrame(render);
+  }
+
+  function drawChart(){
+    const canvas = $("chart");
+    const ctx = canvas.getContext("2d");
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(300, Math.floor(rect.width * dpr));
+    const h = Math.max(180, Math.floor(rect.height * dpr));
+    if(canvas.width !== w || canvas.height !== h){ canvas.width = w; canvas.height = h; }
+    ctx.clearRect(0,0,w,h);
+    ctx.fillStyle = "#0b1122"; ctx.fillRect(0,0,w,h);
+    drawGrid(ctx,w,h);
+
+    const mode = $("chartMode").value;
+    const hist = state.hist[mode] || [];
+    const keys = mode === "acc" ? ["x","y","z"] : mode === "gyro" ? ["alpha","beta","gamma"] : ["alpha","beta","gamma"];
+    const vals = hist.flatMap(p => keys.map(k => p[k])).filter(Number.isFinite);
+    const maxAbs = Math.max(1, ...vals.map(v => Math.abs(v)));
+    const scale = (h * .42) / maxAbs;
+    const mid = h / 2;
+    const tones = ["rgba(255,255,255,.92)", "rgba(255,211,77,.95)", "rgba(116,183,255,.95)"];
+    keys.forEach((key, idx) => {
+      ctx.beginPath();
+      ctx.lineWidth = 2 * dpr;
+      ctx.strokeStyle = tones[idx];
+      hist.forEach((p, i) => {
+        const x = hist.length <= 1 ? 0 : i / (hist.length - 1) * (w - 20*dpr) + 10*dpr;
+        const y = Number.isFinite(p[key]) ? mid - p[key] * scale : null;
+        if(y === null) return;
+        if(i === 0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+      });
+      ctx.stroke();
+    });
+    ctx.fillStyle = "rgba(238,243,255,.72)";
+    ctx.font = `${12*dpr}px system-ui`;
+    const label = mode === "acc" ? `acc corrected ±${maxAbs.toFixed(2)} m/s²` : mode === "gyro" ? `gyro corrected ±${maxAbs.toFixed(1)} deg/s` : `orientation relative ±${maxAbs.toFixed(1)} deg`;
+    ctx.fillText(label, 12*dpr, 20*dpr);
+    ctx.fillText(keys.join(" / "), 12*dpr, h - 12*dpr);
+  }
+
+  function drawGrid(ctx,w,h){
+    ctx.save();
+    ctx.strokeStyle = "rgba(255,255,255,.08)";
+    ctx.lineWidth = 1;
+    for(let i=1;i<5;i++){
+      const y = i*h/5; ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(w,y); ctx.stroke();
+      const x = i*w/5; ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,h); ctx.stroke();
+    }
+    ctx.strokeStyle = "rgba(255,255,255,.22)";
+    ctx.beginPath(); ctx.moveTo(0,h/2); ctx.lineTo(w,h/2); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawPhone(o, ca){
+    const canvas = $("phoneCanvas");
+    const ctx = canvas.getContext("2d");
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(280, Math.floor(rect.width * dpr));
+    const h = Math.max(180, Math.floor(rect.height * dpr));
+    if(canvas.width !== w || canvas.height !== h){ canvas.width = w; canvas.height = h; }
+    ctx.clearRect(0,0,w,h);
+    ctx.fillStyle = "#0b1122"; ctx.fillRect(0,0,w,h);
+    drawGrid(ctx,w,h);
+
+    const beta = Number.isFinite(o.beta) ? o.beta : 0;
+    const gamma = Number.isFinite(o.gamma) ? o.gamma : 0;
+    const alpha = Number.isFinite(o.alpha) ? o.alpha : 0;
+    const cx = w/2 + gamma * dpr * 2.0;
+    const cy = h/2 + beta * dpr * 1.25;
+    const pw = Math.min(w*.36, 130*dpr);
+    const ph = Math.min(h*.58, 210*dpr);
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(alpha * Math.PI / 180 * .18);
+    ctx.fillStyle = "#18243f";
+    roundRect(ctx, -pw/2, -ph/2, pw, ph, 20*dpr, true, false);
+    ctx.strokeStyle = "#ffd34d";
+    ctx.lineWidth = 3*dpr;
+    roundRect(ctx, -pw/2, -ph/2, pw, ph, 20*dpr, false, true);
+    ctx.fillStyle = "rgba(255,255,255,.18)";
+    roundRect(ctx, -pw*.34, -ph*.38, pw*.68, ph*.72, 10*dpr, true, false);
+    ctx.fillStyle = "#ffd34d";
+    ctx.beginPath(); ctx.arc(0, ph*.41, 5*dpr, 0, Math.PI*2); ctx.fill();
+    ctx.restore();
+
+    const mag = Math.hypot(ca.x || 0, ca.y || 0, ca.z || 0);
+    ctx.fillStyle = "rgba(238,243,255,.78)";
+    ctx.font = `${13*dpr}px system-ui`;
+    ctx.fillText(`relative β ${fmt(beta,1)}° / γ ${fmt(gamma,1)}° / |acc| ${fmt(mag,2)} m/s²`, 12*dpr, 22*dpr);
+  }
+
+  function roundRect(ctx,x,y,w,h,r,fill,stroke){
+    const rr = Math.min(r,w/2,h/2);
+    ctx.beginPath();
+    ctx.moveTo(x+rr,y); ctx.arcTo(x+w,y,x+w,y+h,rr); ctx.arcTo(x+w,y+h,x,y+h,rr);
+    ctx.arcTo(x,y+h,x,y,rr); ctx.arcTo(x,y,x+w,y,rr); ctx.closePath();
+    if(fill) ctx.fill(); if(stroke) ctx.stroke();
+  }
+
+  function renderCalibration(){
+    $("calSummary").textContent = JSON.stringify(state.cal, null, 2);
+  }
+
+  function exportCalibration(){
+    const blob = new Blob([JSON.stringify(state.cal, null, 2)], {type:"application/json"});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `sensor_calibration_${new Date().toISOString().replace(/[:.]/g,"-")}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    log("校正JSONを保存しました。", "info");
+  }
+
+  function importCalibrationFile(file){
+    if(!file){ log("校正JSONファイルが選択されていません。", "bad"); return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      try{
+        const obj = JSON.parse(String(reader.result || "{}"));
+        state.cal = mergeCalibration(obj);
+        saveCalibration("校正JSONをインポート");
+        log("校正JSONを読み込みました。", "info");
+      }catch(err){ log(`校正JSON読込失敗: ${err.message}`, "bad"); }
+    };
+    reader.onerror = () => log("校正JSONファイルの読込に失敗しました。", "bad");
+    reader.readAsText(file);
+  }
+
+  function bind(){
+    $("startBtn").addEventListener("click", startSensors);
+    $("stopBtn").addEventListener("click", stopSensors);
+    $("resetViewBtn").addEventListener("click", resetView);
+    $("calAccelZeroBtn").addEventListener("click", calibrateAccelZero);
+    $("calAccelFlatBtn").addEventListener("click", calibrateAccelFlat);
+    $("calGyroBtn").addEventListener("click", calibrateGyro);
+    $("calOrientBtn").addEventListener("click", calibrateOrientation);
+    $("compassBtn").addEventListener("click", compassCheck);
+    $("clearCalBtn").addEventListener("click", clearCalibration);
+    $("exportCalBtn").addEventListener("click", exportCalibration);
+    $("importCalBtn").addEventListener("click", () => $("calFile").click());
+    $("calFile").addEventListener("change", (ev) => importCalibrationFile(ev.target.files?.[0]));
+    $("recStartBtn").addEventListener("click", startRecording);
+    $("recStopBtn").addEventListener("click", stopRecording);
+    $("recClearBtn").addEventListener("click", clearRecording);
+    window.addEventListener("beforeunload", stopSensors);
+  }
+
+  initSupportChips();
+  bind();
+  loadCalibration();
+  renderCalibration();
+  log("アプリを初期化しました。スマホでHTTPS配信ページを開き、センサ開始を押してください。", "info");
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>
