@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Fractal Explorer</title>
+<style>
+  :root{
+    --bg:#0b1020;
+    --panel:#11182c;
+    --panel2:#151f38;
+    --text:#eef3ff;
+    --muted:#9aa8c7;
+    --line:#25304a;
+    --accent:#ffd34d;
+    --shadow:0 16px 40px rgba(0,0,0,.28);
+    --radius:18px;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;
+    font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    color:var(--text);
+    background:radial-gradient(circle at top left,#1f2b50 0,#0b1020 42%,#070a14 100%);
+  }
+  button,select,input{font:inherit}
+  .app{max-width:1100px;margin:0 auto;padding:18px 14px 34px}
+  h1{font-size:clamp(22px,5vw,34px);line-height:1.05;margin:0 0 8px}
+  .lead{color:var(--muted);margin:0 0 14px;font-size:14px}
+  .panel{
+    background:rgba(17,24,44,.88);border:1px solid var(--line);border-radius:var(--radius);
+    box-shadow:var(--shadow);padding:14px;min-width:0
+  }
+  .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
+  label{color:var(--muted);font-size:13px;display:flex;align-items:center;gap:6px}
+  select{background:#0d1427;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px}
+  input[type="range"]{accent-color:var(--accent)}
+  button{
+    border:0;border-radius:13px;padding:10px 14px;cursor:pointer;
+    background:#243250;color:var(--text);border:1px solid #33415f;
+    transition:transform .08s ease,filter .12s ease;
+  }
+  button:active{transform:translateY(1px)}
+  button.primary{background:var(--accent);color:#181200;border-color:transparent;font-weight:800}
+  canvas{display:block;width:100%;background:#0b1122;border:1px solid var(--line);border-radius:14px;touch-action:none;cursor:crosshair}
+  .hint{color:var(--muted);font-size:12px;line-height:1.6;margin-top:10px}
+  .stat{font-variant-numeric:tabular-nums;font-size:12px;color:var(--muted);margin-top:8px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+</style>
+</head>
+<body>
+<div class="app">
+  <h1>Fractal Explorer</h1>
+  <p class="lead">ブラウザだけで動くフラクタル描画。種類を選んで、マンデルブロ/ジュリア集合はドラッグで移動・ホイールやピンチでズームできます。</p>
+
+  <div class="panel">
+    <div class="controls">
+      <label>種類
+        <select id="type">
+          <option value="mandelbrot">マンデルブロ集合</option>
+          <option value="julia">ジュリア集合</option>
+          <option value="koch">コッホ雪片</option>
+          <option value="sierpinski">シェルピンスキー三角形</option>
+          <option value="tree">フラクタルツリー</option>
+        </select>
+      </label>
+      <label id="iterLabel">反復回数 <span id="iterVal">200</span>
+        <input type="range" id="iter" min="50" max="1000" step="10" value="200" />
+      </label>
+      <label id="depthLabel" hidden>深さ <span id="depthVal">5</span>
+        <input type="range" id="depth" min="1" max="9" step="1" value="5" />
+      </label>
+      <button id="reset" class="primary">リセット</button>
+      <button id="save">PNG保存</button>
+    </div>
+    <canvas id="canvas"></canvas>
+    <p class="stat" id="stat"></p>
+    <p class="hint">
+      マンデルブロ/ジュリア:ドラッグで移動、マウスホイール・ダブルタップ・ピンチでズーム。<br>
+      ジュリア集合は Shift+ドラッグ(またはスマホで長押しドラッグ)で定数 c を変化させられます。
+    </p>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const typeSel = document.getElementById('type');
+const iterInput = document.getElementById('iter');
+const iterVal = document.getElementById('iterVal');
+const iterLabel = document.getElementById('iterLabel');
+const depthInput = document.getElementById('depth');
+const depthVal = document.getElementById('depthVal');
+const depthLabel = document.getElementById('depthLabel');
+const statEl = document.getElementById('stat');
+
+// ---- 表示状態 ----
+const state = {
+  type: 'mandelbrot',
+  maxIter: 200,
+  depth: 5,
+  // 複素平面ビュー(mandelbrot / julia 共用)
+  centerX: -0.5,
+  centerY: 0,
+  scale: 3,            // 表示幅(複素平面上)
+  juliaC: { re: -0.70176, im: -0.3842 },
+};
+
+function isEscapeTime(){ return state.type === 'mandelbrot' || state.type === 'julia'; }
+
+function resizeCanvas(){
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = canvas.clientWidth;
+  const h = Math.max(280, Math.min(560, Math.round(w * 0.7)));
+  canvas.style.height = h + 'px';
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  render();
+}
+
+// ---- カラーパレット(エスケープタイム用) ----
+function palette(t){
+  // t: 0..1 → 滑らかなグラデーション
+  const r = Math.round(255 * (0.5 + 0.5 * Math.cos(6.28318 * (t + 0.00))));
+  const g = Math.round(255 * (0.5 + 0.5 * Math.cos(6.28318 * (t + 0.33))));
+  const b = Math.round(255 * (0.5 + 0.5 * Math.cos(6.28318 * (t + 0.67))));
+  return [r, g, b];
+}
+
+// ---- マンデルブロ / ジュリア ----
+function renderEscapeTime(){
+  const w = canvas.width, h = canvas.height;
+  const img = ctx.createImageData(w, h);
+  const data = img.data;
+  const maxIter = state.maxIter;
+  const scaleX = state.scale;
+  const scaleY = state.scale * h / w;
+  const x0 = state.centerX - scaleX / 2;
+  const y0 = state.centerY - scaleY / 2;
+  const isJulia = state.type === 'julia';
+  const cRe = state.juliaC.re, cIm = state.juliaC.im;
+  const t0 = performance.now();
+
+  for (let py = 0; py < h; py++){
+    const ci = y0 + (py / h) * scaleY;
+    for (let px = 0; px < w; px++){
+      const cr = x0 + (px / w) * scaleX;
+      let zr, zi, kr, ki;
+      if (isJulia){ zr = cr; zi = ci; kr = cRe; ki = cIm; }
+      else        { zr = 0;  zi = 0;  kr = cr;  ki = ci; }
+      let i = 0, zr2 = zr * zr, zi2 = zi * zi;
+      while (zr2 + zi2 <= 4 && i < maxIter){
+        zi = 2 * zr * zi + ki;
+        zr = zr2 - zi2 + kr;
+        zr2 = zr * zr; zi2 = zi * zi;
+        i++;
+      }
+      const idx = (py * w + px) * 4;
+      if (i >= maxIter){
+        data[idx] = 5; data[idx+1] = 8; data[idx+2] = 18;
+      } else {
+        // smooth coloring
+        const log_zn = Math.log(zr2 + zi2) / 2;
+        const nu = Math.log(log_zn / Math.LN2) / Math.LN2;
+        const smooth = i + 1 - nu;
+        const [r, g, b] = palette(smooth / 60);
+        data[idx] = r; data[idx+1] = g; data[idx+2] = b;
+      }
+      data[idx+3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const ms = (performance.now() - t0).toFixed(0);
+  const zoom = (3 / state.scale).toPrecision(3);
+  let s = `center=(${state.centerX.toPrecision(6)}, ${state.centerY.toPrecision(6)})  zoom=${zoom}x  iter=${maxIter}  ${ms}ms`;
+  if (isJulia) s += `  c=${cRe.toFixed(5)}${cIm >= 0 ? '+' : ''}${cIm.toFixed(5)}i`;
+  statEl.textContent = s;
+}
+
+// ---- 幾何フラクタル共通 ----
+function setupGeom(){
+  const w = canvas.width, h = canvas.height;
+  ctx.fillStyle = '#0b1122';
+  ctx.fillRect(0, 0, w, h);
+  ctx.lineWidth = Math.max(1, canvas.width / 900);
+  ctx.lineCap = 'round';
+  return { w, h };
+}
+
+// ---- コッホ雪片 ----
+function renderKoch(){
+  const { w, h } = setupGeom();
+  const depth = state.depth;
+  const size = Math.min(w, h) * 0.72;
+  const cx = w / 2, cy = h / 2 + size * 0.1;
+  const r = size / Math.sqrt(3);
+  const pts = [];
+  for (let k = 0; k < 3; k++){
+    const a = -Math.PI / 2 + k * 2 * Math.PI / 3;
+    pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+  }
+  ctx.strokeStyle = '#74b7ff';
+  ctx.beginPath();
+  let segments = 0;
+  function koch(p1, p2, d){
+    if (d === 0){
+      ctx.lineTo(p2[0], p2[1]);
+      segments++;
+      return;
+    }
+    const dx = (p2[0] - p1[0]) / 3, dy = (p2[1] - p1[1]) / 3;
+    const a = [p1[0] + dx, p1[1] + dy];
+    const b = [p1[0] + 2 * dx, p1[1] + 2 * dy];
+    // 外向きに突き出す頂点(60度回転)
+    const px = a[0] + dx * 0.5 + dy * Math.sqrt(3) / 2;
+    const py = a[1] + dy * 0.5 - dx * Math.sqrt(3) / 2;
+    const peak = [px, py];
+    koch(p1, a, d - 1);
+    koch(a, peak, d - 1);
+    koch(peak, b, d - 1);
+    koch(b, p2, d - 1);
+  }
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  koch(pts[0], pts[1], depth);
+  koch(pts[1], pts[2], depth);
+  koch(pts[2], pts[0], depth);
+  ctx.closePath();
+  ctx.stroke();
+  statEl.textContent = `depth=${depth}  segments=${segments}`;
+}
+
+// ---- シェルピンスキー三角形 ----
+function renderSierpinski(){
+  const { w, h } = setupGeom();
+  const depth = state.depth;
+  const size = Math.min(w, h) * 0.85;
+  const cx = w / 2;
+  const top = [cx, h / 2 - size / Math.sqrt(3)];
+  const left = [cx - size / 2, h / 2 + size / (2 * Math.sqrt(3))];
+  const right = [cx + size / 2, h / 2 + size / (2 * Math.sqrt(3))];
+  ctx.fillStyle = '#ffd34d';
+  let count = 0;
+  function tri(a, b, c, d){
+    if (d === 0){
+      ctx.beginPath();
+      ctx.moveTo(a[0], a[1]);
+      ctx.lineTo(b[0], b[1]);
+      ctx.lineTo(c[0], c[1]);
+      ctx.closePath();
+      ctx.fill();
+      count++;
+      return;
+    }
+    const ab = [(a[0]+b[0])/2, (a[1]+b[1])/2];
+    const bc = [(b[0]+c[0])/2, (b[1]+c[1])/2];
+    const ca = [(c[0]+a[0])/2, (c[1]+a[1])/2];
+    tri(a, ab, ca, d - 1);
+    tri(ab, b, bc, d - 1);
+    tri(ca, bc, c, d - 1);
+  }
+  tri(top, left, right, depth);
+  statEl.textContent = `depth=${depth}  triangles=${count}`;
+}
+
+// ---- フラクタルツリー ----
+function renderTree(){
+  const { w, h } = setupGeom();
+  const depth = state.depth + 4; // 木は深めが映える
+  const len = Math.min(w, h) * 0.28;
+  let branches = 0;
+  function branch(x, y, angle, length, d){
+    if (d === 0 || length < 1.5) return;
+    const x2 = x + length * Math.cos(angle);
+    const y2 = y + length * Math.sin(angle);
+    const t = d / depth;
+    ctx.strokeStyle = `hsl(${30 + (1 - t) * 90}, ${40 + (1 - t) * 50}%, ${35 + (1 - t) * 25}%)`;
+    ctx.lineWidth = Math.max(1, t * 8 * (canvas.width / 900));
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    branches++;
+    branch(x2, y2, angle - 0.45, length * 0.72, d - 1);
+    branch(x2, y2, angle + 0.55, length * 0.68, d - 1);
+  }
+  branch(w / 2, h * 0.95, -Math.PI / 2, len, depth);
+  statEl.textContent = `depth=${depth}  branches=${branches}`;
+}
+
+// ---- 描画ディスパッチ ----
+let renderQueued = false;
+function render(){
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => {
+    renderQueued = false;
+    switch (state.type){
+      case 'mandelbrot':
+      case 'julia': renderEscapeTime(); break;
+      case 'koch': renderKoch(); break;
+      case 'sierpinski': renderSierpinski(); break;
+      case 'tree': renderTree(); break;
+    }
+  });
+}
+
+// ---- UI イベント ----
+typeSel.addEventListener('change', () => {
+  state.type = typeSel.value;
+  const escape = isEscapeTime();
+  iterLabel.hidden = !escape;
+  depthLabel.hidden = escape;
+  if (state.type === 'mandelbrot'){ state.centerX = -0.5; state.centerY = 0; state.scale = 3; }
+  if (state.type === 'julia'){ state.centerX = 0; state.centerY = 0; state.scale = 3.2; }
+  render();
+});
+
+iterInput.addEventListener('input', () => {
+  state.maxIter = +iterInput.value;
+  iterVal.textContent = iterInput.value;
+  render();
+});
+
+depthInput.addEventListener('input', () => {
+  state.depth = +depthInput.value;
+  depthVal.textContent = depthInput.value;
+  render();
+});
+
+document.getElementById('reset').addEventListener('click', () => {
+  if (state.type === 'mandelbrot'){ state.centerX = -0.5; state.centerY = 0; state.scale = 3; }
+  else { state.centerX = 0; state.centerY = 0; state.scale = 3.2; }
+  state.juliaC = { re: -0.70176, im: -0.3842 };
+  render();
+});
+
+document.getElementById('save').addEventListener('click', () => {
+  const a = document.createElement('a');
+  a.download = `fractal-${state.type}.png`;
+  a.href = canvas.toDataURL('image/png');
+  a.click();
+});
+
+// ---- パン/ズーム/ジュリア定数操作(ポインタイベント) ----
+const pointers = new Map();
+let lastPinchDist = 0;
+let longPressTimer = null;
+let juliaDragMode = false;
+
+function canvasToComplex(clientX, clientY){
+  const rect = canvas.getBoundingClientRect();
+  const px = (clientX - rect.left) / rect.width;
+  const py = (clientY - rect.top) / rect.height;
+  const scaleY = state.scale * canvas.height / canvas.width;
+  return {
+    re: state.centerX - state.scale / 2 + px * state.scale,
+    im: state.centerY - scaleY / 2 + py * scaleY,
+    px, py,
+  };
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (!isEscapeTime()) return;
+  canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  juliaDragMode = e.shiftKey && state.type === 'julia';
+  if (state.type === 'julia' && pointers.size === 1 && !juliaDragMode){
+    longPressTimer = setTimeout(() => { juliaDragMode = true; }, 450);
+  }
+  if (pointers.size === 2){
+    clearTimeout(longPressTimer);
+    juliaDragMode = false;
+    const [a, b] = [...pointers.values()];
+    lastPinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+  }
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  if (!isEscapeTime() || !pointers.has(e.pointerId)) return;
+  const prev = pointers.get(e.pointerId);
+  const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (Math.hypot(dx, dy) > 3) clearTimeout(longPressTimer);
+
+  if (pointers.size === 1){
+    if (juliaDragMode){
+      // ドラッグ位置を c にマップ(-2..2 の範囲)
+      const rect = canvas.getBoundingClientRect();
+      state.juliaC.re = ((e.clientX - rect.left) / rect.width - 0.5) * 4;
+      state.juliaC.im = ((e.clientY - rect.top) / rect.height - 0.5) * 4;
+    } else {
+      const rect = canvas.getBoundingClientRect();
+      state.centerX -= dx / rect.width * state.scale;
+      state.centerY -= dy / rect.height * (state.scale * canvas.height / canvas.width);
+    }
+    render();
+  } else if (pointers.size === 2){
+    const [a, b] = [...pointers.values()];
+    const dist = Math.hypot(a.x - b.x, a.y - b.y);
+    if (lastPinchDist > 0 && dist > 0){
+      state.scale *= lastPinchDist / dist;
+      render();
+    }
+    lastPinchDist = dist;
+  }
+});
+
+function endPointer(e){
+  pointers.delete(e.pointerId);
+  clearTimeout(longPressTimer);
+  if (pointers.size < 2) lastPinchDist = 0;
+  if (pointers.size === 0) juliaDragMode = false;
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+
+canvas.addEventListener('wheel', (e) => {
+  if (!isEscapeTime()) return;
+  e.preventDefault();
+  const factor = e.deltaY > 0 ? 1.15 : 1 / 1.15;
+  // カーソル位置を固定点にズーム
+  const c = canvasToComplex(e.clientX, e.clientY);
+  state.scale *= factor;
+  const scaleY = state.scale * canvas.height / canvas.width;
+  state.centerX = c.re - (c.px - 0.5) * state.scale;
+  state.centerY = c.im - (c.py - 0.5) * scaleY;
+  render();
+}, { passive: false });
+
+// ダブルタップ / ダブルクリックでズームイン
+let lastTap = 0;
+canvas.addEventListener('pointerdown', (e) => {
+  if (!isEscapeTime()) return;
+  const now = performance.now();
+  if (now - lastTap < 300 && pointers.size === 1){
+    const c = canvasToComplex(e.clientX, e.clientY);
+    state.scale /= 2;
+    state.centerX = c.re;
+    state.centerY = c.im;
+    render();
+  }
+  lastTap = now;
+});
+
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+</script>
+</body>
+</html>
