@@ -101,3 +101,11 @@ python3 -m http.server 8000
 ## プライバシー
 
 このアプリの実装には、センサ値を外部へ送信する通信処理はありません。計測データはブラウザのメモリ上に保持され、利用者がCSVとして保存します。校正値のみ同じブラウザの `localStorage` に保存されます。
+
+## 生成AIの利用について / Use of Generative AI
+
+本実装のコードは、Anthropic の生成AI「Claude」を用いて作成しました。
+設計方針の決定と内容の確認は n-nagaya が行い、公開内容の責任は n-nagaya が負います。
+
+The code in this repository was written using Claude, a generative AI by Anthropic.
+Design decisions and review were carried out by n-nagaya, who takes full responsibility for the published content.
